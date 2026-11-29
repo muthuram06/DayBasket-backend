@@ -46,18 +46,15 @@ public class SecurityConfig {
     public SecurityConfig(
             JwtAuthenticationFilter jwtFilter,
             CustomUserDetailsService userDetailsService) {
-
         this.jwtFilter = jwtFilter;
         this.userDetailsService = userDetailsService;
     }
 
-    // Password encryption
     @Bean
     public PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
     }
 
-    // Authentication provider
     @Bean
     public AuthenticationProvider authenticationProvider(
             PasswordEncoder passwordEncoder) {
@@ -70,15 +67,12 @@ public class SecurityConfig {
         return provider;
     }
 
-    // Authentication manager
     @Bean
     public AuthenticationManager authenticationManager(
             AuthenticationProvider authenticationProvider) {
-
         return new ProviderManager(authenticationProvider);
     }
 
-    // Main security configuration
     @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
@@ -86,46 +80,47 @@ public class SecurityConfig {
             throws Exception {
 
         http
-            // Configure CORS
             .cors(cors ->
                 cors.configurationSource(corsConfigurationSource())
             )
 
-            // Disable CSRF for stateless REST API
             .csrf(csrf -> csrf.disable())
 
-            // Use stateless JWT authentication
             .sessionManagement(session ->
                 session.sessionCreationPolicy(
                     SessionCreationPolicy.STATELESS
                 )
             )
 
-            // Register authentication provider
             .authenticationProvider(authenticationProvider)
 
-            // Return 401 when authentication is missing or invalid
             .exceptionHandling(exception ->
                 exception.authenticationEntryPoint(
                     new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)
                 )
             )
 
-            // Configure endpoint authorization
             .authorizeHttpRequests(auth -> auth
 
-                // Allow CORS preflight requests
+                // CORS preflight requests
                 .requestMatchers(HttpMethod.OPTIONS, "/**")
                 .permitAll()
 
-                // Public authentication and error endpoints
+                // Public authentication endpoints
+                .requestMatchers("/api/auth/**")
+                .permitAll()
+
+                // Public health monitoring endpoint
                 .requestMatchers(
-                    "/api/auth/**",
                     "/actuator/health",
-                    "/error"
+                    "/actuator/health/**"
                 ).permitAll()
 
-                // ADMIN-only endpoints
+                // Error endpoint
+                .requestMatchers("/error")
+                .permitAll()
+
+                // Admin endpoints
                 .requestMatchers(
                     "/api/admin",
                     "/api/admin/**"
@@ -145,11 +140,10 @@ public class SecurityConfig {
                     "/api/products/**"
                 ).permitAll()
 
-                // All remaining endpoints require authentication
+                // All other endpoints require JWT authentication
                 .anyRequest().authenticated()
             )
 
-            // Register JWT filter before username/password authentication
             .addFilterBefore(
                 jwtFilter,
                 UsernamePasswordAuthenticationFilter.class
@@ -158,7 +152,6 @@ public class SecurityConfig {
         return http.build();
     }
 
-    // CORS configuration
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
 

@@ -109,9 +109,7 @@ public class OrderService {
         order.setDeliveryAddress(request.deliveryAddress().trim());
         order.setPaymentMethod(paymentMethod);
         order.setPaymentStatus("PENDING");
-        order.setStatus(
-            paymentMethod.equals("COD") ? "PLACED" : "PAYMENT_PENDING"
-        );
+        order.setStatus("PLACED");
 
         BigDecimal total = BigDecimal.ZERO;
 

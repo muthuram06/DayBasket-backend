@@ -1,3 +1,4 @@
+
 package com.daybasket.service.admin;
 
 import org.springframework.http.HttpStatus;
@@ -26,17 +27,30 @@ public class AdminOrderService {
         "CANCELLED"
     );
 
+    // Define valid order status transitions.
+    private static final Map<String, Set<String>> ALLOWED_TRANSITIONS =
+        Map.of(
+            "PLACED", Set.of("CONFIRMED", "CANCELLED"),
+            "CONFIRMED", Set.of("PACKED", "CANCELLED"),
+            "PACKED", Set.of("OUT_FOR_DELIVERY", "CANCELLED"),
+            "OUT_FOR_DELIVERY", Set.of("DELIVERED"),
+            "DELIVERED", Set.of(),
+            "CANCELLED", Set.of()
+        );
+
     public AdminOrderService(JdbcTemplate jdbcTemplate) {
         this.jdbcTemplate = jdbcTemplate;
     }
 
-    // Get all orders, optionally filtered by status.
+    // Get all orders or filter by status.
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getOrders(String status) {
 
         List<Map<String, Object>> orders;
 
-        if (status == null || status.isBlank()) {
+        if (status == null || status.isBlank()
+                || "ALL".equalsIgnoreCase(status.trim())) {
+
             orders = jdbcTemplate.queryForList("""
                 SELECT
                     o.id AS "orderId",
@@ -60,7 +74,9 @@ public class AdminOrderService {
                     ON dp.id = o.delivery_partner_user_id
                 ORDER BY o.created_at DESC
                 """);
+
         } else {
+
             String normalizedStatus =
                 status.trim().toUpperCase(Locale.ROOT);
 
@@ -99,6 +115,7 @@ public class AdminOrderService {
 
         // Attach ordered products to every order.
         for (Map<String, Object> order : orders) {
+
             Long orderId =
                 ((Number) order.get("orderId")).longValue();
 
@@ -108,7 +125,7 @@ public class AdminOrderService {
         return orders;
     }
 
-    // Get complete details of one order.
+    // Get complete details of a specific order.
     @Transactional(readOnly = true)
     public Map<String, Object> getOrderDetails(Long orderId) {
 
@@ -172,7 +189,7 @@ public class AdminOrderService {
             """, orderId);
     }
 
-    // Update order status.
+    // Update order status with transition validation.
     @Transactional
     public String updateOrderStatus(Long orderId, String status) {
 
@@ -183,31 +200,61 @@ public class AdminOrderService {
             );
         }
 
-        String normalizedStatus =
+        String newStatus =
             status.trim().toUpperCase(Locale.ROOT);
 
-        if (!ORDER_STATUSES.contains(normalizedStatus)) {
+        if (!ORDER_STATUSES.contains(newStatus)) {
             throw new ResponseStatusException(
                 HttpStatus.BAD_REQUEST,
                 "Invalid order status"
             );
         }
 
-        int updated = jdbcTemplate.update("""
-            UPDATE orders
-            SET status = ?,
-                updated_at = CURRENT_TIMESTAMP
-            WHERE id = ?
-            """, normalizedStatus, orderId);
+        // Lock the order while validating and updating its status.
+        List<Map<String, Object>> results =
+            jdbcTemplate.queryForList("""
+                SELECT status
+                FROM orders
+                WHERE id = ?
+                FOR UPDATE
+                """, orderId);
 
-        if (updated == 0) {
+        if (results.isEmpty()) {
             throw new ResponseStatusException(
                 HttpStatus.NOT_FOUND,
                 "Order not found"
             );
         }
 
-        return "Order status updated successfully";
+        String currentStatus =
+            String.valueOf(results.get(0).get("status"));
+
+        if (currentStatus.equals(newStatus)) {
+            return "Order is already in " + newStatus + " status";
+        }
+
+        Set<String> allowedNextStatuses =
+            ALLOWED_TRANSITIONS.get(currentStatus);
+
+        if (allowedNextStatuses == null ||
+                !allowedNextStatuses.contains(newStatus)) {
+
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "Cannot change order status from "
+                    + currentStatus + " to " + newStatus
+            );
+        }
+
+        jdbcTemplate.update("""
+            UPDATE orders
+            SET status = ?,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+            """, newStatus, orderId);
+
+        return "Order status updated from "
+            + currentStatus + " to " + newStatus;
     }
 
     // Assign an active delivery partner.

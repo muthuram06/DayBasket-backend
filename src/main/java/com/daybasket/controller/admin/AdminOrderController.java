@@ -1,8 +1,7 @@
 package com.daybasket.controller.admin;
 
 import com.daybasket.dto.admin.AdminDtos.OrderStatusRequest;
-import com.daybasket.service.admin.AdminService;
-
+import com.daybasket.service.admin.AdminOrderService;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -12,22 +11,29 @@ import java.util.Map;
 @RequestMapping("/api/admin/orders")
 public class AdminOrderController {
 
-    private final AdminService adminService;
+    private final AdminOrderService adminOrderService;
 
-    public AdminOrderController(
-            AdminService adminService) {
-        this.adminService = adminService;
+    public AdminOrderController(AdminOrderService adminOrderService) {
+        this.adminOrderService = adminOrderService;
     }
 
-    // Get all orders or filter by status
+    // Get all orders or filter by status.
     @GetMapping
     public List<Map<String, Object>> getOrders(
             @RequestParam(required = false) String status) {
 
-        return adminService.getOrders(status);
+        return adminOrderService.getOrders(status);
     }
 
-    // Update order status
+    // Get complete details of a specific order.
+    @GetMapping("/{orderId}")
+    public Map<String, Object> getOrderDetails(
+            @PathVariable Long orderId) {
+
+        return adminOrderService.getOrderDetails(orderId);
+    }
+
+    // Update order status.
     @PatchMapping("/{orderId}/status")
     public Map<String, String> updateOrderStatus(
             @PathVariable Long orderId,
@@ -35,13 +41,14 @@ public class AdminOrderController {
 
         return Map.of(
             "message",
-            adminService.updateOrderStatus(
-                orderId, request.status()
+            adminOrderService.updateOrderStatus(
+                orderId,
+                request.status()
             )
         );
     }
 
-    // Assign delivery partner to an order
+    // Assign delivery partner.
     @PatchMapping("/{orderId}/assign/{partnerId}")
     public Map<String, String> assignDeliveryPartner(
             @PathVariable Long orderId,
@@ -49,9 +56,21 @@ public class AdminOrderController {
 
         return Map.of(
             "message",
-            adminService.assignOrderToPartner(
-                orderId, partnerId
+            adminOrderService.assignDeliveryPartner(
+                orderId,
+                partnerId
             )
+        );
+    }
+
+    // Mark a delivered COD order as paid.
+    @PatchMapping("/{orderId}/cod-payment")
+    public Map<String, String> markCodPaymentAsPaid(
+            @PathVariable Long orderId) {
+
+        return Map.of(
+            "message",
+            adminOrderService.markCodPaymentAsPaid(orderId)
         );
     }
 }

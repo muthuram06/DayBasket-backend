@@ -17,8 +17,12 @@ import com.daybasket.repository.PaymentRepository;
 import com.daybasket.repository.ProductRepository;
 import com.daybasket.repository.UserRepository;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClient;
@@ -29,8 +33,6 @@ import javax.crypto.spec.SecretKeySpec;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.security.SecureRandom;
-import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
@@ -44,6 +46,8 @@ public class OrderService {
     private final ProductRepository productRepository;
     private final PaymentRepository paymentRepository;
     private final UserRepository userRepository;
+    private final JdbcTemplate jdbcTemplate;
+    private final EntityManager entityManager;
 
     private final String razorpayKeyId;
     private final String razorpayKeySecret;
@@ -57,6 +61,8 @@ public class OrderService {
             ProductRepository productRepository,
             PaymentRepository paymentRepository,
             UserRepository userRepository,
+            JdbcTemplate jdbcTemplate,
+            EntityManager entityManager,
             @Value("${app.razorpay.key-id:}") String razorpayKeyId,
             @Value("${app.razorpay.key-secret:}") String razorpayKeySecret) {
 
@@ -65,14 +71,13 @@ public class OrderService {
         this.productRepository = productRepository;
         this.paymentRepository = paymentRepository;
         this.userRepository = userRepository;
+        this.jdbcTemplate = jdbcTemplate;
+        this.entityManager = entityManager;
         this.razorpayKeyId = razorpayKeyId;
         this.razorpayKeySecret = razorpayKeySecret;
     }
 
-    // --------------------------------------------------
     // CREATE ORDER
-    // --------------------------------------------------
-
     @Transactional
     public OrderResponse createOrder(
             String email,
@@ -146,7 +151,8 @@ public class OrderService {
                 : product.getPrice();
 
             BigDecimal itemSubtotal =
-                unitPrice.multiply(BigDecimal.valueOf(itemRequest.quantity()));
+                unitPrice.multiply(
+                    BigDecimal.valueOf(itemRequest.quantity()));
 
             OrderItem orderItem = new OrderItem();
             orderItem.setProduct(product);
@@ -168,7 +174,7 @@ public class OrderService {
 
         order.setTotalAmount(total);
 
-        // COD orders are confirmed immediately.
+        // COD: deduct stock and save the order.
         if (paymentMethod.equals("COD")) {
 
             reduceStock(order);
@@ -178,7 +184,7 @@ public class OrderService {
             return toResponse(savedOrder, null);
         }
 
-        // Create a Razorpay order for online payments.
+        // Razorpay: stock is deducted only after payment verification.
         RazorpayOrderResult gatewayOrder =
             createRazorpayOrder(total, order.getOrderNumber());
 
@@ -194,10 +200,7 @@ public class OrderService {
         return toResponse(savedOrder, gatewayOrder.id());
     }
 
-    // --------------------------------------------------
     // RAZORPAY ORDER CREATION
-    // --------------------------------------------------
-
     private RazorpayOrderResult createRazorpayOrder(
             BigDecimal amount,
             String receipt) {
@@ -243,10 +246,7 @@ public class OrderService {
         }
     }
 
-    // --------------------------------------------------
     // VERIFY RAZORPAY PAYMENT
-    // --------------------------------------------------
-
     @Transactional
     public OrderResponse verifyPayment(
             String email,
@@ -265,9 +265,11 @@ public class OrderService {
 
         Order order = payment.getOrder();
 
-        if (!order.getCustomer().getUser().getEmail().equalsIgnoreCase(email)) {
+        if (!order.getCustomer().getUser().getEmail()
+                .equalsIgnoreCase(email)) {
             throw new ResponseStatusException(
-                HttpStatus.FORBIDDEN, "This payment does not belong to you");
+                HttpStatus.FORBIDDEN,
+                "This payment does not belong to you");
         }
 
         if ("SUCCESS".equals(payment.getPaymentStatus())
@@ -283,22 +285,6 @@ public class OrderService {
             throw new ResponseStatusException(
                 HttpStatus.BAD_REQUEST,
                 "Payment signature verification failed");
-        }
-
-        // Check stock again before confirming the paid order.
-        for (OrderItem item : order.getItems()) {
-
-            Product product = productRepository
-                .findById(item.getProduct().getId())
-                .orElseThrow(() -> new ResponseStatusException(
-                    HttpStatus.NOT_FOUND, "Product not found"));
-
-            if (product.getStockQuantity() == null
-                    || product.getStockQuantity() < item.getQuantity()) {
-                throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Insufficient stock to complete the order");
-            }
         }
 
         reduceStock(order);
@@ -346,37 +332,74 @@ public class OrderService {
         }
     }
 
-    // --------------------------------------------------
-    // STOCK MANAGEMENT
-    // --------------------------------------------------
-
-    private void reduceStock(Order order) {
-
+    // STOCK MANAGEMENT WITH INVENTORY AUDIT HISTORY
+    private void reduceStock(Order order){
         for (OrderItem item : order.getItems()) {
 
-            Product product = productRepository
-                .findById(item.getProduct().getId())
-                .orElseThrow(() -> new ResponseStatusException(
-                    HttpStatus.NOT_FOUND, "Product not found"));
+            Long productId = item.getProduct().getId();
 
-            if (product.getStockQuantity() < item.getQuantity()) {
+            // Load and lock the product row for safe concurrent orders.
+            Product product = entityManager.find(
+                Product.class,
+                productId,
+                LockModeType.PESSIMISTIC_WRITE
+            );
+            if (product != null) {
+                entityManager.refresh(product, LockModeType.PESSIMISTIC_WRITE);
+            }
+
+            if (product == null) {
+                throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND, "Product not found");
+            }
+
+            if (!Boolean.TRUE.equals(product.getIsActive())) {
+                throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    product.getName() + " is unavailable");
+            }
+
+            Integer currentStock = product.getStockQuantity();
+
+            if (currentStock == null || currentStock < item.getQuantity()) {
                 throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "Insufficient stock for " + product.getName());
             }
 
-            product.setStockQuantity(
-                product.getStockQuantity() - item.getQuantity()
-            );
+            int previousStock = currentStock;
+            int quantity = item.getQuantity();
+            int newStock = previousStock - quantity;
 
+            product.setStockQuantity(newStock);
             productRepository.save(product);
+
+            // Record the stock deduction in inventory history.
+            jdbcTemplate.update("""
+                INSERT INTO inventory_adjustments (
+                    product_id,
+                    product_name,
+                    product_sku,
+                    adjustment_type,
+                    quantity,
+                    previous_stock,
+                    new_stock,
+                    reason
+                )
+                VALUES (?, ?, ?, 'REMOVE', ?, ?, ?, ?)
+                """,
+                product.getId(),
+                product.getName(),
+                product.getSku(),
+                quantity,
+                previousStock,
+                newStock,
+                "Stock deducted for order " + order.getOrderNumber()
+            );
         }
     }
 
-    // --------------------------------------------------
     // CUSTOMER ORDER HISTORY
-    // --------------------------------------------------
-
     @Transactional(readOnly = true)
     public List<OrderResponse> getMyOrders(String email) {
 
@@ -389,10 +412,7 @@ public class OrderService {
             .toList();
     }
 
-    // --------------------------------------------------
     // GET ORDER DETAILS
-    // --------------------------------------------------
-
     @Transactional(readOnly = true)
     public OrderResponse getOrderByNumber(
             String email,
@@ -422,7 +442,6 @@ public class OrderService {
                 HttpStatus.NOT_FOUND, "Customer profile not found"));
     }
 
-
     private String findGatewayOrderId(Order order) {
 
         if (!"RAZORPAY".equals(order.getPaymentMethod())) {
@@ -434,11 +453,7 @@ public class OrderService {
             .orElse(null);
     }
 
-
-    // --------------------------------------------------
     // RESPONSE MAPPING
-    // --------------------------------------------------
-
     private OrderResponse toResponse(
             Order order,
             String razorpayOrderId) {
@@ -472,10 +487,7 @@ public class OrderService {
         );
     }
 
-    // --------------------------------------------------
     // ORDER NUMBER GENERATION
-    // --------------------------------------------------
-
     private String generateOrderNumber() {
 
         String orderNumber;

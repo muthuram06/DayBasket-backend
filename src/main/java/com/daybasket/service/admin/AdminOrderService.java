@@ -1,4 +1,3 @@
-
 package com.daybasket.service.admin;
 
 import org.springframework.http.HttpStatus;
@@ -213,7 +212,10 @@ public class AdminOrderService {
         // Lock the order while validating and updating its status.
         List<Map<String, Object>> results =
             jdbcTemplate.queryForList("""
-                SELECT status
+                SELECT
+                    status,
+                    payment_method,
+                    payment_status
                 FROM orders
                 WHERE id = ?
                 FOR UPDATE
@@ -226,8 +228,16 @@ public class AdminOrderService {
             );
         }
 
+        Map<String, Object> order = results.get(0);
+
         String currentStatus =
-            String.valueOf(results.get(0).get("status"));
+            String.valueOf(order.get("status"));
+
+        String paymentMethod =
+            String.valueOf(order.get("payment_method"));
+
+        String paymentStatus =
+            String.valueOf(order.get("payment_status"));
 
         if (currentStatus.equals(newStatus)) {
             return "Order is already in " + newStatus + " status";
@@ -246,6 +256,19 @@ public class AdminOrderService {
             );
         }
 
+        // Restore stock only when cancelling an order
+        // whose stock was previously deducted.
+        if ("CANCELLED".equals(newStatus)) {
+
+            boolean stockWasDeducted =
+                "COD".equalsIgnoreCase(paymentMethod)
+                || "PAID".equalsIgnoreCase(paymentStatus);
+
+            if (stockWasDeducted) {
+                restoreProductStock(orderId);
+            }
+        }
+
         jdbcTemplate.update("""
             UPDATE orders
             SET status = ?,
@@ -255,6 +278,141 @@ public class AdminOrderService {
 
         return "Order status updated from "
             + currentStatus + " to " + newStatus;
+    }
+
+    // Restore product stock for a cancelled order.
+    private void restoreProductStock(Long orderId) {
+
+        String orderNumber = jdbcTemplate.queryForObject("""
+            SELECT order_number
+            FROM orders
+            WHERE id = ?
+            """, String.class, orderId);
+
+        if (orderNumber == null) {
+            throw new ResponseStatusException(
+                HttpStatus.NOT_FOUND,
+                "Order number not found"
+            );
+        }
+
+        // Aggregate quantities in case an order contains
+        // multiple lines for the same product.
+        List<Map<String, Object>> items =
+            jdbcTemplate.queryForList("""
+                SELECT
+                    product_id,
+                    SUM(quantity) AS total_quantity
+                FROM order_items
+                WHERE order_id = ?
+                  AND product_id IS NOT NULL
+                GROUP BY product_id
+                ORDER BY product_id
+                """, orderId);
+
+        if (items.isEmpty()) {
+            throw new ResponseStatusException(
+                HttpStatus.CONFLICT,
+                "No products found for stock restoration"
+            );
+        }
+
+        for (Map<String, Object> item : items) {
+
+            Long productId =
+                ((Number) item.get("product_id")).longValue();
+
+            int quantity =
+                ((Number) item.get("total_quantity")).intValue();
+
+            if (quantity <= 0) {
+                throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Invalid product quantity for stock restoration"
+                );
+            }
+
+            // Lock the product row to prevent concurrent stock updates.
+            List<Map<String, Object>> products =
+                jdbcTemplate.queryForList("""
+                    SELECT
+                        name,
+                        sku,
+                        stock_quantity
+                    FROM products
+                    WHERE id = ?
+                    FOR UPDATE
+                    """, productId);
+
+            if (products.isEmpty()) {
+                throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Product not found: " + productId
+                );
+            }
+
+            Map<String, Object> product = products.get(0);
+
+            String productName =
+                String.valueOf(product.get("name"));
+
+            String productSku =
+                String.valueOf(product.get("sku"));
+
+            int previousStock =
+                ((Number) product.get("stock_quantity")).intValue();
+
+            int newStock;
+
+            try {
+                newStock = Math.addExact(previousStock, quantity);
+            } catch (ArithmeticException ex) {
+                throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Stock quantity overflow for product: " + productName
+                );
+            }
+
+            // Restore the product's stock.
+            int updated = jdbcTemplate.update("""
+                UPDATE products
+                SET stock_quantity = ?
+                WHERE id = ?
+                """, newStock, productId);
+
+            if (updated != 1) {
+                throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Unable to restore stock for product: " + productName
+                );
+            }
+
+            // Record exactly one stock restoration audit entry.
+            jdbcTemplate.update("""
+                INSERT INTO inventory_adjustments (
+                    order_id,
+                    product_id,
+                    product_name,
+                    product_sku,
+                    adjustment_type,
+                    quantity,
+                    previous_stock,
+                    new_stock,
+                    reason,
+                    created_at
+                )
+                VALUES (?, ?, ?, ?, 'ORDER_CANCELLED', ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                """,
+                orderId,
+                productId,
+                productName,
+                productSku,
+                quantity,
+                previousStock,
+                newStock,
+                "Stock restored for cancelled order " + orderNumber
+            );
+        }
     }
 
     // Assign an active delivery partner.

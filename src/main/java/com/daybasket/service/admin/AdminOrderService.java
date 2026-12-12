@@ -26,7 +26,6 @@ public class AdminOrderService {
         "CANCELLED"
     );
 
-    // Define valid order status transitions.
     private static final Map<String, Set<String>> ALLOWED_TRANSITIONS =
         Map.of(
             "PLACED", Set.of("CONFIRMED", "CANCELLED"),
@@ -112,9 +111,7 @@ public class AdminOrderService {
                 """, normalizedStatus);
         }
 
-        // Attach ordered products to every order.
         for (Map<String, Object> order : orders) {
-
             Long orderId =
                 ((Number) order.get("orderId")).longValue();
 
@@ -209,7 +206,6 @@ public class AdminOrderService {
             );
         }
 
-        // Lock the order while validating and updating its status.
         List<Map<String, Object>> results =
             jdbcTemplate.queryForList("""
                 SELECT
@@ -256,8 +252,7 @@ public class AdminOrderService {
             );
         }
 
-        // Restore stock only when cancelling an order
-        // whose stock was previously deducted.
+        // Restore stock only when it was previously deducted.
         if ("CANCELLED".equals(newStatus)) {
 
             boolean stockWasDeducted =
@@ -296,8 +291,6 @@ public class AdminOrderService {
             );
         }
 
-        // Aggregate quantities in case an order contains
-        // multiple lines for the same product.
         List<Map<String, Object>> items =
             jdbcTemplate.queryForList("""
                 SELECT
@@ -332,7 +325,7 @@ public class AdminOrderService {
                 );
             }
 
-            // Lock the product row to prevent concurrent stock updates.
+            // Lock product row.
             List<Map<String, Object>> products =
                 jdbcTemplate.queryForList("""
                     SELECT
@@ -373,7 +366,7 @@ public class AdminOrderService {
                 );
             }
 
-            // Restore the product's stock.
+            // Update product stock.
             int updated = jdbcTemplate.update("""
                 UPDATE products
                 SET stock_quantity = ?
@@ -387,10 +380,10 @@ public class AdminOrderService {
                 );
             }
 
-            // Record exactly one stock restoration audit entry.
+            // Insert one audit record.
+            // inventory_adjustments does NOT contain order_id.
             jdbcTemplate.update("""
                 INSERT INTO inventory_adjustments (
-                    order_id,
                     product_id,
                     product_name,
                     product_sku,
@@ -401,9 +394,8 @@ public class AdminOrderService {
                     reason,
                     created_at
                 )
-                VALUES (?, ?, ?, ?, 'ORDER_CANCELLED', ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                VALUES (?, ?, ?, 'ORDER_CANCELLED', ?, ?, ?, ?, CURRENT_TIMESTAMP)
                 """,
-                orderId,
                 productId,
                 productName,
                 productSku,

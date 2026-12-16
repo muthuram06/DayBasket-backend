@@ -333,7 +333,7 @@ public class OrderService {
     }
 
     // STOCK MANAGEMENT WITH INVENTORY AUDIT HISTORY
-    private void reduceStock(Order order){
+    public void reduceStock(Order order) {
         for (OrderItem item : order.getItems()) {
 
             Long productId = item.getProduct().getId();

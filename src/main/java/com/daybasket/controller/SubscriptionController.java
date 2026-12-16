@@ -2,7 +2,12 @@ package com.daybasket.controller;
 
 import com.daybasket.dto.subscription.CreateSubscriptionRequest;
 import com.daybasket.dto.subscription.SubscriptionResponse;
+import com.daybasket.dto.subscription.SubscriptionDeliveryResponse;
+import com.daybasket.dto.subscription.UpdateSubscriptionRequest;
+
 import com.daybasket.service.SubscriptionService;
+import com.daybasket.service.CustomerSubscriptionDeliveryService;
+import com.daybasket.service.CustomerSubscriptionEditService;
 
 import jakarta.validation.Valid;
 
@@ -12,6 +17,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
 import java.util.List;
 
 @RestController
@@ -20,13 +26,23 @@ import java.util.List;
 public class SubscriptionController {
 
     private final SubscriptionService subscriptionService;
+    private final CustomerSubscriptionDeliveryService deliveryService;
+    private final CustomerSubscriptionEditService editService;
 
     public SubscriptionController(
-            SubscriptionService subscriptionService) {
+            SubscriptionService subscriptionService,
+            CustomerSubscriptionDeliveryService deliveryService,
+            CustomerSubscriptionEditService editService) {
+
         this.subscriptionService = subscriptionService;
+        this.deliveryService = deliveryService;
+        this.editService = editService;
     }
 
-    // Create a new recurring subscription.
+    // --------------------------------------------------
+    // CREATE SUBSCRIPTION
+    // --------------------------------------------------
+
     @PostMapping
     public ResponseEntity<SubscriptionResponse> createSubscription(
             Authentication authentication,
@@ -42,7 +58,10 @@ public class SubscriptionController {
                 .body(response);
     }
 
-    // Get all subscriptions belonging to the logged-in customer.
+    // --------------------------------------------------
+    // GET CUSTOMER SUBSCRIPTIONS
+    // --------------------------------------------------
+
     @GetMapping("/my-subscriptions")
     public ResponseEntity<List<SubscriptionResponse>> getMySubscriptions(
             Authentication authentication) {
@@ -54,7 +73,29 @@ public class SubscriptionController {
         );
     }
 
-    // Pause an active subscription.
+    // --------------------------------------------------
+    // UPDATE SUBSCRIPTION
+    // --------------------------------------------------
+
+    @PutMapping("/{subscriptionId}")
+    public ResponseEntity<SubscriptionResponse> updateSubscription(
+            Authentication authentication,
+            @PathVariable Long subscriptionId,
+            @Valid @RequestBody UpdateSubscriptionRequest request) {
+
+        return ResponseEntity.ok(
+                editService.updateSubscription(
+                        authentication.getName(),
+                        subscriptionId,
+                        request
+                )
+        );
+    }
+
+    // --------------------------------------------------
+    // PAUSE SUBSCRIPTION
+    // --------------------------------------------------
+
     @PatchMapping("/{subscriptionId}/pause")
     public ResponseEntity<SubscriptionResponse> pauseSubscription(
             Authentication authentication,
@@ -68,7 +109,10 @@ public class SubscriptionController {
         );
     }
 
-    // Resume a paused subscription.
+    // --------------------------------------------------
+    // RESUME SUBSCRIPTION
+    // --------------------------------------------------
+
     @PatchMapping("/{subscriptionId}/resume")
     public ResponseEntity<SubscriptionResponse> resumeSubscription(
             Authentication authentication,
@@ -82,7 +126,10 @@ public class SubscriptionController {
         );
     }
 
-    // Cancel a subscription.
+    // --------------------------------------------------
+    // CANCEL SUBSCRIPTION
+    // --------------------------------------------------
+
     @PatchMapping("/{subscriptionId}/cancel")
     public ResponseEntity<SubscriptionResponse> cancelSubscription(
             Authentication authentication,
@@ -92,6 +139,61 @@ public class SubscriptionController {
                 subscriptionService.cancelSubscription(
                         authentication.getName(),
                         subscriptionId
+                )
+        );
+    }
+
+    // --------------------------------------------------
+    // UPCOMING DELIVERIES
+    // --------------------------------------------------
+
+    @GetMapping("/{subscriptionId}/upcoming-deliveries")
+    public ResponseEntity<List<SubscriptionDeliveryResponse>>
+    getUpcomingDeliveries(
+            Authentication authentication,
+            @PathVariable Long subscriptionId) {
+
+        return ResponseEntity.ok(
+                deliveryService.getUpcomingDeliveries(
+                        authentication.getName(),
+                        subscriptionId
+                )
+        );
+    }
+
+    // --------------------------------------------------
+    // DELIVERY HISTORY
+    // --------------------------------------------------
+
+    @GetMapping("/{subscriptionId}/delivery-history")
+    public ResponseEntity<List<SubscriptionDeliveryResponse>>
+    getDeliveryHistory(
+            Authentication authentication,
+            @PathVariable Long subscriptionId) {
+
+        return ResponseEntity.ok(
+                deliveryService.getDeliveryHistory(
+                        authentication.getName(),
+                        subscriptionId
+                )
+        );
+    }
+
+    // --------------------------------------------------
+    // SKIP DELIVERY
+    // --------------------------------------------------
+
+    @PatchMapping("/{subscriptionId}/skip-delivery")
+    public ResponseEntity<SubscriptionDeliveryResponse> skipDelivery(
+            Authentication authentication,
+            @PathVariable Long subscriptionId,
+            @RequestParam LocalDate deliveryDate) {
+
+        return ResponseEntity.ok(
+                deliveryService.skipDelivery(
+                        authentication.getName(),
+                        subscriptionId,
+                        deliveryDate
                 )
         );
     }

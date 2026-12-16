@@ -21,6 +21,10 @@ public class InventoryService {
         this.jdbcTemplate = jdbcTemplate;
     }
 
+    // =====================================================
+    // 1. GET ALL INVENTORY
+    // =====================================================
+
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getInventory() {
 
@@ -43,10 +47,15 @@ public class InventoryService {
             """);
     }
 
+    // =====================================================
+    // 2. GET INVENTORY ADJUSTMENT HISTORY
+    // =====================================================
+
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getAdjustments(Long productId) {
 
         if (productId == null) {
+
             return jdbcTemplate.queryForList("""
                 SELECT
                     id AS "id",
@@ -84,23 +93,31 @@ public class InventoryService {
             """, productId);
     }
 
+    // =====================================================
+    // 3. ADD OR REMOVE STOCK
+    // =====================================================
+
     @Transactional
     public Map<String, Object> adjustStock(
             InventoryAdjustmentRequest request) {
 
+        // Step 1: Validate request
         validateRequest(request);
 
         String type = request.adjustmentType()
             .trim()
             .toUpperCase(Locale.ROOT);
 
+        // Step 2: Admin can only ADD or REMOVE stock
         if (!type.equals("ADD") && !type.equals("REMOVE")) {
+
             throw new ResponseStatusException(
                 HttpStatus.BAD_REQUEST,
                 "Adjustment type must be ADD or REMOVE"
             );
         }
 
+        // Step 3: Lock product row to prevent concurrent updates
         List<Map<String, Object>> products =
             jdbcTemplate.queryForList("""
                 SELECT
@@ -114,6 +131,7 @@ public class InventoryService {
                 """, request.productId());
 
         if (products.isEmpty()) {
+
             throw new ResponseStatusException(
                 HttpStatus.NOT_FOUND,
                 "Product not found"
@@ -122,26 +140,38 @@ public class InventoryService {
 
         Map<String, Object> product = products.get(0);
 
-        String productName = String.valueOf(product.get("name"));
-        String productSku = String.valueOf(product.get("sku"));
+        String productName =
+            String.valueOf(product.get("name"));
+
+        String productSku =
+            String.valueOf(product.get("sku"));
 
         int previousStock =
             ((Number) product.get("stock_quantity")).intValue();
 
         int quantity = request.quantity();
 
-        long calculatedStock = type.equals("ADD")
-            ? (long) previousStock + quantity
-            : (long) previousStock - quantity;
+        // Step 4: Calculate new stock
+        long calculatedStock;
 
+        if (type.equals("ADD")) {
+            calculatedStock = (long) previousStock + quantity;
+        } else {
+            calculatedStock = (long) previousStock - quantity;
+        }
+
+        // Step 5: Prevent negative stock
         if (calculatedStock < 0) {
+
             throw new ResponseStatusException(
                 HttpStatus.BAD_REQUEST,
                 "Insufficient stock. Available stock: " + previousStock
             );
         }
 
+        // Step 6: Prevent integer overflow
         if (calculatedStock > Integer.MAX_VALUE) {
+
             throw new ResponseStatusException(
                 HttpStatus.BAD_REQUEST,
                 "Stock quantity exceeds the supported limit"
@@ -150,13 +180,18 @@ public class InventoryService {
 
         int newStock = (int) calculatedStock;
 
+        // Step 7: Update product stock
         jdbcTemplate.update("""
             UPDATE products
             SET stock_quantity = ?,
                 updated_at = CURRENT_TIMESTAMP
             WHERE id = ?
-            """, newStock, request.productId());
+            """,
+            newStock,
+            request.productId()
+        );
 
+        // Step 8: Insert adjustment history
         String reason = request.reason().trim();
 
         jdbcTemplate.update("""
@@ -182,29 +217,72 @@ public class InventoryService {
             reason
         );
 
+        // Step 9: Return response
         Map<String, Object> response = new LinkedHashMap<>();
 
-        response.put("message", "Inventory updated successfully");
-        response.put("productId", request.productId());
-        response.put("productName", productName);
-        response.put("adjustmentType", type);
-        response.put("quantity", quantity);
-        response.put("previousStock", previousStock);
-        response.put("newStock", newStock);
+        response.put(
+            "message",
+            "Inventory updated successfully"
+        );
+
+        response.put(
+            "productId",
+            request.productId()
+        );
+
+        response.put(
+            "productName",
+            productName
+        );
+
+        response.put(
+            "adjustmentType",
+            type
+        );
+
+        response.put(
+            "quantity",
+            quantity
+        );
+
+        response.put(
+            "previousStock",
+            previousStock
+        );
+
+        response.put(
+            "newStock",
+            newStock
+        );
 
         return response;
     }
 
-    private void validateRequest(InventoryAdjustmentRequest request) {
+    // =====================================================
+    // 4. VALIDATE INVENTORY ADJUSTMENT REQUEST
+    // =====================================================
 
-        if (request == null || request.productId() == null) {
+    private void validateRequest(
+            InventoryAdjustmentRequest request) {
+
+        if (request == null) {
+
             throw new ResponseStatusException(
                 HttpStatus.BAD_REQUEST,
-                "Product is required"
+                "Request body is required"
+            );
+        }
+
+        if (request.productId() == null || request.productId() <= 0) {
+
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "Valid product ID is required"
             );
         }
 
         if (request.quantity() == null || request.quantity() <= 0) {
+
             throw new ResponseStatusException(
                 HttpStatus.BAD_REQUEST,
                 "Quantity must be greater than zero"
@@ -213,13 +291,16 @@ public class InventoryService {
 
         if (request.adjustmentType() == null
                 || request.adjustmentType().isBlank()) {
+
             throw new ResponseStatusException(
                 HttpStatus.BAD_REQUEST,
                 "Adjustment type is required"
             );
         }
 
-        if (request.reason() == null || request.reason().isBlank()) {
+        if (request.reason() == null
+                || request.reason().isBlank()) {
+
             throw new ResponseStatusException(
                 HttpStatus.BAD_REQUEST,
                 "Adjustment reason is required"
@@ -227,6 +308,7 @@ public class InventoryService {
         }
 
         if (request.reason().trim().length() > 1000) {
+
             throw new ResponseStatusException(
                 HttpStatus.BAD_REQUEST,
                 "Adjustment reason cannot exceed 1000 characters"

@@ -1,44 +1,87 @@
 package com.daybasket.controller.admin;
 
-import com.daybasket.service.admin.AdminService;
+import com.daybasket.dto.admin.AdminCustomerDetailResponse;
+import com.daybasket.dto.admin.AdminCustomerResponse;
+import com.daybasket.dto.admin.UpdateCustomerStatusRequest;
+import com.daybasket.service.admin.AdminCustomerService;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
-import java.util.Map;
 
 @RestController
 @RequestMapping("/api/admin/customers")
+@PreAuthorize("hasRole('ADMIN')")
 public class AdminCustomerController {
 
-    private final AdminService adminService;
+    private final AdminCustomerService adminCustomerService;
 
     public AdminCustomerController(
-            AdminService adminService) {
-        this.adminService = adminService;
+            AdminCustomerService adminCustomerService) {
+
+        this.adminCustomerService = adminCustomerService;
     }
+
+    // =====================================================
+    // 1. GET ALL CUSTOMERS
+    // GET /api/admin/customers
+    // Optional: ?search=muthu&active=true
+    // =====================================================
 
     @GetMapping
-    public List<Map<String, Object>> getCustomers(
-            @RequestParam(required = false) String search) {
+    public ResponseEntity<List<AdminCustomerResponse>> getCustomers(
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) Boolean active) {
 
-        return adminService.getCustomers(search);
+        List<AdminCustomerResponse> customers =
+            adminCustomerService.getCustomers(search, active);
+
+        return ResponseEntity.ok(customers);
     }
 
-    @GetMapping("/{id}")
-    public Map<String, Object> getCustomer(
-            @PathVariable Long id) {
+    // =====================================================
+    // 2. GET CUSTOMER DETAILS
+    // GET /api/admin/customers/{customerId}
+    // =====================================================
 
-        return adminService.getCustomer(id);
+    @GetMapping("/{customerId}")
+    public ResponseEntity<AdminCustomerDetailResponse> getCustomerDetails(
+            @PathVariable Long customerId) {
+
+        AdminCustomerDetailResponse response =
+            adminCustomerService.getCustomerDetails(customerId);
+
+        return ResponseEntity.ok(response);
     }
 
-    @PatchMapping("/{id}/status")
-    public Map<String, String> updateStatus(
-            @PathVariable Long id,
-            @RequestParam boolean active) {
+    // =====================================================
+    // 3. ACTIVATE / DEACTIVATE CUSTOMER
+    // PATCH /api/admin/customers/{customerId}/status
+    // =====================================================
 
-        return Map.of(
-            "message",
-            adminService.updateCustomerStatus(id, active)
-        );
+    @PatchMapping("/{customerId}/status")
+    public ResponseEntity<AdminCustomerResponse> updateCustomerStatus(
+            @PathVariable Long customerId,
+            @RequestBody(required = false)
+            UpdateCustomerStatusRequest request) {
+
+        if (request == null || request.active() == null) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "Active status is required"
+            );
+        }
+
+        AdminCustomerResponse response =
+            adminCustomerService.updateCustomerStatus(
+                customerId,
+                request.active()
+            );
+
+        return ResponseEntity.ok(response);
     }
 }

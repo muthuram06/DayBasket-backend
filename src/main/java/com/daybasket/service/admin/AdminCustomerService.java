@@ -49,6 +49,7 @@ public class AdminCustomerService {
     // 1. GET ALL CUSTOMERS
     // ==========================================
 
+   
     @Transactional(readOnly = true)
     public List<AdminCustomerResponse> getCustomers(
             String search,
@@ -58,11 +59,29 @@ public class AdminCustomerService {
             ? null
             : search.trim().toLowerCase(Locale.ROOT);
 
-        return customerRepository.findAdminCustomers(keyword, active)
-            .stream()
+        List<Customer> customers;
+
+        if (keyword == null && active == null) {
+            customers = customerRepository.findAllAdminCustomers();
+
+        } else if (keyword == null) {
+            customers = customerRepository.findAdminCustomersByActive(active);
+
+        } else if (active == null) {
+            customers = customerRepository.searchAdminCustomers(keyword);
+
+        } else {
+            customers = customerRepository.searchAdminCustomersByActive(
+                keyword,
+                active
+            );
+        }
+
+        return customers.stream()
             .map(this::mapToCustomerResponse)
             .toList();
     }
+
 
     // ==========================================
     // 2. GET CUSTOMER DETAILS

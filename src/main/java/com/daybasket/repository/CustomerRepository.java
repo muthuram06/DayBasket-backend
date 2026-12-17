@@ -1,7 +1,6 @@
 package com.daybasket.repository;
 
 import com.daybasket.entity.Customer;
-
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -15,8 +14,32 @@ public interface CustomerRepository extends JpaRepository<Customer, Long> {
 
     boolean existsByUserId(Long userId);
 
-    // Admin: retrieve only CUSTOMER role accounts.
-    // Supports optional search and active/inactive filtering.
+    // 1. All customers, without filters
+    @Query("""
+        SELECT c
+        FROM Customer c
+        JOIN FETCH c.user u
+        JOIN FETCH u.role r
+        WHERE UPPER(r.name) = 'CUSTOMER'
+        ORDER BY u.createdAt DESC
+        """)
+    List<Customer> findAllAdminCustomers();
+
+    // 2. Customers filtered by active status
+    @Query("""
+        SELECT c
+        FROM Customer c
+        JOIN FETCH c.user u
+        JOIN FETCH u.role r
+        WHERE UPPER(r.name) = 'CUSTOMER'
+        AND u.isActive = :active
+        ORDER BY u.createdAt DESC
+        """)
+    List<Customer> findAdminCustomersByActive(
+        @Param("active") Boolean active
+    );
+
+    // 3. Customers searched by name, email or phone
     @Query("""
         SELECT c
         FROM Customer c
@@ -24,19 +47,34 @@ public interface CustomerRepository extends JpaRepository<Customer, Long> {
         JOIN FETCH u.role r
         WHERE UPPER(r.name) = 'CUSTOMER'
         AND (
-            :keyword IS NULL
-            OR LOWER(u.fullName) LIKE LOWER(CONCAT('%', :keyword, '%'))
+            LOWER(u.fullName) LIKE LOWER(CONCAT('%', :keyword, '%'))
             OR LOWER(u.email) LIKE LOWER(CONCAT('%', :keyword, '%'))
             OR LOWER(COALESCE(u.phone, '')) LIKE
                 LOWER(CONCAT('%', :keyword, '%'))
         )
-        AND (
-            :active IS NULL
-            OR u.isActive = :active
-        )
         ORDER BY u.createdAt DESC
         """)
-    List<Customer> findAdminCustomers(
+    List<Customer> searchAdminCustomers(
+        @Param("keyword") String keyword
+    );
+
+    // 4. Customers searched and filtered by active status
+    @Query("""
+        SELECT c
+        FROM Customer c
+        JOIN FETCH c.user u
+        JOIN FETCH u.role r
+        WHERE UPPER(r.name) = 'CUSTOMER'
+        AND (
+            LOWER(u.fullName) LIKE LOWER(CONCAT('%', :keyword, '%'))
+            OR LOWER(u.email) LIKE LOWER(CONCAT('%', :keyword, '%'))
+            OR LOWER(COALESCE(u.phone, '')) LIKE
+                LOWER(CONCAT('%', :keyword, '%'))
+        )
+        AND u.isActive = :active
+        ORDER BY u.createdAt DESC
+        """)
+    List<Customer> searchAdminCustomersByActive(
         @Param("keyword") String keyword,
         @Param("active") Boolean active
     );

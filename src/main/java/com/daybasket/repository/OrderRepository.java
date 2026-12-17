@@ -59,4 +59,21 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     List<Order> findAdminCustomerOrderHistory(
         @Param("customerId") Long customerId
     );
+
+    // ==========================================
+    // 6. DELIVERY PARTNER - COUNT ASSIGNED ORDERS
+    // ==========================================
+
+    long countByDeliveryPartner_Id(
+        Long partnerId
+    );
+
+    // ==========================================
+    // 7. DELIVERY PARTNER - COUNT COMPLETED DELIVERIES
+    // ==========================================
+
+    long countByDeliveryPartner_IdAndStatusIgnoreCase(
+        Long partnerId,
+        String status
+    );
 }

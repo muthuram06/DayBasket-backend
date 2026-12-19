@@ -40,7 +40,10 @@ public class AdminOrderService {
         this.jdbcTemplate = jdbcTemplate;
     }
 
-    // Get all orders or filter by status.
+    // ---------------------------------------------------------
+    // GET ALL ORDERS OR FILTER BY STATUS
+    // ---------------------------------------------------------
+
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getOrders(String status) {
 
@@ -112,6 +115,7 @@ public class AdminOrderService {
         }
 
         for (Map<String, Object> order : orders) {
+
             Long orderId =
                 ((Number) order.get("orderId")).longValue();
 
@@ -121,7 +125,10 @@ public class AdminOrderService {
         return orders;
     }
 
-    // Get complete details of a specific order.
+    // ---------------------------------------------------------
+    // GET COMPLETE ORDER DETAILS
+    // ---------------------------------------------------------
+
     @Transactional(readOnly = true)
     public Map<String, Object> getOrderDetails(Long orderId) {
 
@@ -166,7 +173,10 @@ public class AdminOrderService {
         return order;
     }
 
-    // Retrieve products belonging to an order.
+    // ---------------------------------------------------------
+    // GET PRODUCTS BELONGING TO AN ORDER
+    // ---------------------------------------------------------
+
     private List<Map<String, Object>> getOrderItems(Long orderId) {
 
         return jdbcTemplate.queryForList("""
@@ -185,7 +195,10 @@ public class AdminOrderService {
             """, orderId);
     }
 
-    // Update order status with transition validation.
+    // ---------------------------------------------------------
+    // UPDATE ORDER STATUS
+    // ---------------------------------------------------------
+
     @Transactional
     public String updateOrderStatus(Long orderId, String status) {
 
@@ -206,6 +219,7 @@ public class AdminOrderService {
             );
         }
 
+        // Lock the order row to prevent concurrent modifications.
         List<Map<String, Object>> results =
             jdbcTemplate.queryForList("""
                 SELECT
@@ -242,8 +256,8 @@ public class AdminOrderService {
         Set<String> allowedNextStatuses =
             ALLOWED_TRANSITIONS.get(currentStatus);
 
-        if (allowedNextStatuses == null ||
-                !allowedNextStatuses.contains(newStatus)) {
+        if (allowedNextStatuses == null
+                || !allowedNextStatuses.contains(newStatus)) {
 
             throw new ResponseStatusException(
                 HttpStatus.BAD_REQUEST,
@@ -252,7 +266,7 @@ public class AdminOrderService {
             );
         }
 
-        // Restore stock only when it was previously deducted.
+        // Restore stock only if stock was previously deducted.
         if ("CANCELLED".equals(newStatus)) {
 
             boolean stockWasDeducted =
@@ -275,7 +289,10 @@ public class AdminOrderService {
             + currentStatus + " to " + newStatus;
     }
 
-    // Restore product stock for a cancelled order.
+    // ---------------------------------------------------------
+    // RESTORE PRODUCT STOCK FOR CANCELLED ORDER
+    // ---------------------------------------------------------
+
     private void restoreProductStock(Long orderId) {
 
         String orderNumber = jdbcTemplate.queryForObject("""
@@ -291,6 +308,7 @@ public class AdminOrderService {
             );
         }
 
+        // Aggregate quantities by product.
         List<Map<String, Object>> items =
             jdbcTemplate.queryForList("""
                 SELECT
@@ -325,7 +343,7 @@ public class AdminOrderService {
                 );
             }
 
-            // Lock product row.
+            // Lock product row before modifying stock.
             List<Map<String, Object>> products =
                 jdbcTemplate.queryForList("""
                     SELECT
@@ -349,8 +367,11 @@ public class AdminOrderService {
             String productName =
                 String.valueOf(product.get("name"));
 
+            // Preserve SQL NULL instead of converting it to "null".
             String productSku =
-                String.valueOf(product.get("sku"));
+                product.get("sku") != null
+                    ? product.get("sku").toString()
+                    : null;
 
             int previousStock =
                 ((Number) product.get("stock_quantity")).intValue();
@@ -366,10 +387,11 @@ public class AdminOrderService {
                 );
             }
 
-            // Update product stock.
+            // Update stock and product modification timestamp.
             int updated = jdbcTemplate.update("""
                 UPDATE products
-                SET stock_quantity = ?
+                SET stock_quantity = ?,
+                    updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
                 """, newStock, productId);
 
@@ -380,8 +402,8 @@ public class AdminOrderService {
                 );
             }
 
-            // Insert one audit record.
-            // inventory_adjustments does NOT contain order_id.
+            // Insert inventory audit history.
+            // inventory_adjustments does not contain order_id.
             jdbcTemplate.update("""
                 INSERT INTO inventory_adjustments (
                     product_id,
@@ -394,7 +416,10 @@ public class AdminOrderService {
                     reason,
                     created_at
                 )
-                VALUES (?, ?, ?, 'ORDER_CANCELLED', ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                VALUES (
+                    ?, ?, ?, 'ORDER_CANCELLED',
+                    ?, ?, ?, ?, CURRENT_TIMESTAMP
+                )
                 """,
                 productId,
                 productName,
@@ -407,12 +432,45 @@ public class AdminOrderService {
         }
     }
 
-    // Assign an active delivery partner.
+    // ---------------------------------------------------------
+    // ASSIGN DELIVERY PARTNER
+    // ---------------------------------------------------------
+
     @Transactional
     public String assignDeliveryPartner(
             Long orderId,
             Long partnerId) {
 
+        // First lock the order to prevent concurrent status changes.
+        List<Map<String, Object>> orders =
+            jdbcTemplate.queryForList("""
+                SELECT status
+                FROM orders
+                WHERE id = ?
+                FOR UPDATE
+                """, orderId);
+
+        if (orders.isEmpty()) {
+            throw new ResponseStatusException(
+                HttpStatus.NOT_FOUND,
+                "Order not found"
+            );
+        }
+
+        String orderStatus =
+            String.valueOf(orders.get(0).get("status"));
+
+        if ("DELIVERED".equalsIgnoreCase(orderStatus)
+                || "CANCELLED".equalsIgnoreCase(orderStatus)) {
+
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "Cannot assign a delivery partner to a "
+                    + orderStatus + " order"
+            );
+        }
+
+        // Verify that the selected delivery partner exists and is active.
         Long partnerExists = jdbcTemplate.queryForObject("""
             SELECT COUNT(*)
             FROM users u
@@ -434,23 +492,26 @@ public class AdminOrderService {
             SET delivery_partner_user_id = ?,
                 updated_at = CURRENT_TIMESTAMP
             WHERE id = ?
-              AND status NOT IN ('DELIVERED', 'CANCELLED')
             """, partnerId, orderId);
 
-        if (updated == 0) {
+        if (updated != 1) {
             throw new ResponseStatusException(
-                HttpStatus.BAD_REQUEST,
-                "Order not found or cannot be assigned"
+                HttpStatus.CONFLICT,
+                "Unable to assign delivery partner"
             );
         }
 
         return "Delivery partner assigned successfully";
     }
 
-    // Mark a delivered COD order as paid.
+    // ---------------------------------------------------------
+    // MARK COD PAYMENT AS PAID
+    // ---------------------------------------------------------
+
     @Transactional
     public String markCodPaymentAsPaid(Long orderId) {
 
+        // Lock order before checking and updating payment status.
         List<Map<String, Object>> results =
             jdbcTemplate.queryForList("""
                 SELECT

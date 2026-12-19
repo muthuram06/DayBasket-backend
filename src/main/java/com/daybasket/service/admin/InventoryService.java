@@ -144,7 +144,9 @@ public class InventoryService {
             String.valueOf(product.get("name"));
 
         String productSku =
-            String.valueOf(product.get("sku"));
+            product.get("sku") != null
+                ? product.get("sku").toString()
+                : null;
 
         int previousStock =
             ((Number) product.get("stock_quantity")).intValue();

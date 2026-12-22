@@ -25,9 +25,7 @@ public class ProductController {
     // CUSTOMER: Browse active products
     @GetMapping("/products")
     public ResponseEntity<List<ProductResponse>> getProducts() {
-        return ResponseEntity.ok(
-            productService.getAllActive()
-        );
+        return ResponseEntity.ok(productService.getAllActive());
     }
 
     // CUSTOMER: Search products
@@ -56,23 +54,18 @@ public class ProductController {
     public ResponseEntity<ProductResponse> getProduct(
             @PathVariable Long id) {
 
-        return ResponseEntity.ok(
-            productService.getById(id)
-        );
+        return ResponseEntity.ok(productService.getById(id));
     }
 
-    // ADMIN: View all products including inactive products
-    @PreAuthorize("hasRole('ADMIN')")
+    // ADMIN / DEMO ADMIN: View all products
+    @PreAuthorize("hasAnyRole('ADMIN', 'DEMO_ADMIN')")
     @GetMapping("/admin/products")
     public ResponseEntity<List<ProductResponse>> getAllProducts() {
-
-        return ResponseEntity.ok(
-            productService.getAll()
-        );
+        return ResponseEntity.ok(productService.getAll());
     }
 
-    // ADMIN: Create product
-    @PreAuthorize("hasRole('ADMIN')")
+    // ADMIN / DEMO ADMIN: Create product
+    @PreAuthorize("hasAnyRole('ADMIN', 'DEMO_ADMIN')")
     @PostMapping("/admin/products")
     public ResponseEntity<ProductResponse> createProduct(
             @RequestBody ProductRequest request) {
@@ -82,8 +75,8 @@ public class ProductController {
             .body(productService.create(request));
     }
 
-    // ADMIN: Update product
-    @PreAuthorize("hasRole('ADMIN')")
+    // ADMIN / DEMO ADMIN: Update product
+    @PreAuthorize("hasAnyRole('ADMIN', 'DEMO_ADMIN')")
     @PutMapping("/admin/products/{id}")
     public ResponseEntity<ProductResponse> updateProduct(
             @PathVariable Long id,
@@ -94,8 +87,8 @@ public class ProductController {
         );
     }
 
-    // ADMIN: Delete product
-    @PreAuthorize("hasRole('ADMIN')")
+    // ADMIN / DEMO ADMIN: Delete product
+    @PreAuthorize("hasAnyRole('ADMIN', 'DEMO_ADMIN')")
     @DeleteMapping("/admin/products/{id}")
     public ResponseEntity<Map<String, String>> deleteProduct(
             @PathVariable Long id) {

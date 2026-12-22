@@ -13,7 +13,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/admin/inventory")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("hasAnyRole('ADMIN', 'DEMO_ADMIN')")
 public class InventoryController {
 
     private final InventoryService inventoryService;
@@ -22,25 +22,15 @@ public class InventoryController {
         this.inventoryService = inventoryService;
     }
 
-    // ==========================================
-    // 1. GET ALL INVENTORY
-    // GET /api/admin/inventory
-    // ==========================================
-
+    // GET ALL INVENTORY
     @GetMapping
     public ResponseEntity<List<Map<String, Object>>> getInventory() {
-
         return ResponseEntity.ok(
             inventoryService.getInventory()
         );
     }
 
-    // ==========================================
-    // 2. GET INVENTORY ADJUSTMENT HISTORY
-    // GET /api/admin/inventory/adjustments
-    // Optional: ?productId=1
-    // ==========================================
-
+    // GET INVENTORY ADJUSTMENT HISTORY
     @GetMapping("/adjustments")
     public ResponseEntity<List<Map<String, Object>>> getAdjustments(
             @RequestParam(required = false) Long productId) {
@@ -50,11 +40,7 @@ public class InventoryController {
         );
     }
 
-    // ==========================================
-    // 3. ADD OR REMOVE STOCK
-    // POST /api/admin/inventory/adjustments
-    // ==========================================
-
+    // ADD OR REMOVE STOCK
     @PostMapping("/adjustments")
     public ResponseEntity<Map<String, Object>> adjustStock(
             @RequestBody InventoryAdjustmentRequest request) {

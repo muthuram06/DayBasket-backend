@@ -9,6 +9,8 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Locale;
+
 @Service
 public class CustomUserDetailsService implements UserDetailsService {
 
@@ -24,12 +26,19 @@ public class CustomUserDetailsService implements UserDetailsService {
             throws UsernameNotFoundException {
 
         User user = userRepository.findByEmail(
-                email.toLowerCase().trim()
+                email.toLowerCase(Locale.ROOT).trim()
         ).orElseThrow(() ->
                 new UsernameNotFoundException("User not found")
         );
 
-        String roleName = user.getRole().getName();
+        String roleName = user.getRole().getName()
+                .trim()
+                .toUpperCase(Locale.ROOT);
+
+        // Remove ROLE_ if it is already stored in the database.
+        if (roleName.startsWith("ROLE_")) {
+            roleName = roleName.substring(5);
+        }
 
         return org.springframework.security.core.userdetails.User
                 .withUsername(user.getEmail())

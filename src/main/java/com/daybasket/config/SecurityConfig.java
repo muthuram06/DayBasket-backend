@@ -124,7 +124,7 @@ public class SecurityConfig {
                 .requestMatchers(
                     "/api/admin",
                     "/api/admin/**"
-                ).hasRole("ADMIN")
+                ).hasAnyRole("ADMIN", "DEMO_ADMIN")
 
                 // Public category browsing
                 .requestMatchers(

@@ -15,7 +15,6 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/admin/customers")
-@PreAuthorize("hasRole('ADMIN')")
 public class AdminCustomerController {
 
     private final AdminCustomerService adminCustomerService;
@@ -28,41 +27,47 @@ public class AdminCustomerController {
 
     // =====================================================
     // 1. GET ALL CUSTOMERS
+    // ADMIN and DEMO_ADMIN
     // GET /api/admin/customers
     // Optional: ?search=muthu&active=true
     // =====================================================
 
+    @PreAuthorize("hasAnyRole('ADMIN', 'DEMO_ADMIN')")
     @GetMapping
     public ResponseEntity<List<AdminCustomerResponse>> getCustomers(
             @RequestParam(required = false) String search,
             @RequestParam(required = false) Boolean active) {
 
         List<AdminCustomerResponse> customers =
-            adminCustomerService.getCustomers(search, active);
+                adminCustomerService.getCustomers(search, active);
 
         return ResponseEntity.ok(customers);
     }
 
     // =====================================================
     // 2. GET CUSTOMER DETAILS
+    // ADMIN and DEMO_ADMIN
     // GET /api/admin/customers/{customerId}
     // =====================================================
 
+    @PreAuthorize("hasAnyRole('ADMIN', 'DEMO_ADMIN')")
     @GetMapping("/{customerId}")
     public ResponseEntity<AdminCustomerDetailResponse> getCustomerDetails(
             @PathVariable Long customerId) {
 
         AdminCustomerDetailResponse response =
-            adminCustomerService.getCustomerDetails(customerId);
+                adminCustomerService.getCustomerDetails(customerId);
 
         return ResponseEntity.ok(response);
     }
 
     // =====================================================
     // 3. ACTIVATE / DEACTIVATE CUSTOMER
+    // ADMIN ONLY
     // PATCH /api/admin/customers/{customerId}/status
     // =====================================================
 
+    @PreAuthorize("hasRole('ADMIN')")
     @PatchMapping("/{customerId}/status")
     public ResponseEntity<AdminCustomerResponse> updateCustomerStatus(
             @PathVariable Long customerId,
@@ -71,16 +76,16 @@ public class AdminCustomerController {
 
         if (request == null || request.active() == null) {
             throw new ResponseStatusException(
-                HttpStatus.BAD_REQUEST,
-                "Active status is required"
+                    HttpStatus.BAD_REQUEST,
+                    "Active status is required"
             );
         }
 
         AdminCustomerResponse response =
-            adminCustomerService.updateCustomerStatus(
-                customerId,
-                request.active()
-            );
+                adminCustomerService.updateCustomerStatus(
+                        customerId,
+                        request.active()
+                );
 
         return ResponseEntity.ok(response);
     }

@@ -40,7 +40,7 @@ public class SecurityConfig {
     private final JwtAuthenticationFilter jwtFilter;
     private final CustomUserDetailsService userDetailsService;
 
-    @Value("${app.cors.allowed-origins:http://localhost:5173}")
+    @Value("${app.cors.allowed-origins:${cors.allowed-origins:http://localhost:5173}}")
     private String allowedOrigins;
 
     public SecurityConfig(

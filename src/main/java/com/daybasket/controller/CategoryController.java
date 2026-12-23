@@ -40,7 +40,7 @@ public class CategoryController {
     }
 
     // ADMIN: View all categories
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DEMO_ADMIN')")
     @GetMapping("/admin/categories")
     public ResponseEntity<List<CategoryResponse>> getAllCategories() {
         return ResponseEntity.ok(
@@ -49,7 +49,7 @@ public class CategoryController {
     }
 
     // ADMIN: Create category
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DEMO_ADMIN')")
     @PostMapping("/admin/categories")
     public ResponseEntity<CategoryResponse> createCategory(
             @RequestBody CategoryRequest request) {
@@ -60,7 +60,7 @@ public class CategoryController {
     }
 
     // ADMIN: Update category
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DEMO_ADMIN')")
     @PutMapping("/admin/categories/{id}")
     public ResponseEntity<CategoryResponse> updateCategory(
             @PathVariable Long id,
@@ -72,7 +72,7 @@ public class CategoryController {
     }
 
     // ADMIN: Delete category
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DEMO_ADMIN')")
     @DeleteMapping("/admin/categories/{id}")
     public ResponseEntity<Map<String, String>> deleteCategory(
             @PathVariable Long id) {

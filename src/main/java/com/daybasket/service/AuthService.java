@@ -126,8 +126,9 @@ public class AuthService {
                 savedUser.getId(),
                 savedUser.getFullName(),
                 savedUser.getEmail(),
+                savedUser.getPhone(),
                 customerRole.getName()
-        );
+                );
     }
 
     // ==========================================
@@ -175,7 +176,8 @@ public class AuthService {
                 user.getId(),
                 user.getFullName(),
                 user.getEmail(),
+                user.getPhone(),
                 role
-        );
+                );
     }
 }

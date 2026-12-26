@@ -86,4 +86,24 @@ public class DeliveryPartnerController {
             )
         );
     }
+
+    // RESET DELIVERY PARTNER PASSWORD
+    @PatchMapping("/{partnerId}/password")
+    public ResponseEntity<Map<String, String>> resetPartnerPassword(
+            @PathVariable Long partnerId,
+            @RequestBody Map<String, String> request) {
+
+        String newPassword = request == null
+            ? null
+            : request.get("newPassword");
+
+        deliveryPartnerService.resetPartnerPassword(
+            partnerId,
+            newPassword
+        );
+
+        return ResponseEntity.ok(
+            Map.of("message", "Delivery partner password reset successfully")
+        );
+    }
 }

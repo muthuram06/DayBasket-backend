@@ -194,6 +194,43 @@ public class DeliveryPartnerService {
     }
 
     // ==========================================
+    // 6. RESET DELIVERY PARTNER PASSWORD
+    // ==========================================
+
+    @Transactional
+    public void resetPartnerPassword(
+            Long partnerId,
+            String newPassword) {
+
+        if (newPassword == null || newPassword.isBlank()) {
+            throw badRequest("New password is required");
+        }
+
+        if (newPassword.length() < 8) {
+            throw badRequest(
+                "Password must contain at least 8 characters"
+            );
+        }
+
+        if (newPassword.length() > 72) {
+            throw badRequest(
+                "Password must not exceed 72 characters"
+            );
+        }
+
+        User partner = findPartner(partnerId);
+
+        // Encode password using BCrypt.
+        partner.setPasswordHash(
+            passwordEncoder.encode(newPassword)
+        );
+
+        partner.setUpdatedAt(LocalDateTime.now());
+
+        userRepository.save(partner);
+    }
+
+    // ==========================================
     // 6. FIND DELIVERY PARTNER
     // ==========================================
 

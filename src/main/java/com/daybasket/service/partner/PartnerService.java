@@ -134,6 +134,8 @@ public class PartnerService {
                 .toList()
         );
 
+        response.put("earnings", getEarningsSummary(partnerId));
+
         return response;
     }
 
@@ -352,11 +354,172 @@ public class PartnerService {
             );
         }
 
+        // Create one earning record for this completed delivery.
+        // The current rate is copied into the earning record.
+        createDeliveryEarning(partnerId, orderId);
+
         return Map.of(
             "message",
-            "Order delivered successfully",
+            "Order delivered successfully. Earning recorded.",
             "status",
             "DELIVERED"
         );
+    }
+
+    // ==========================================
+    // 10. CREATE DELIVERY EARNING
+    // ==========================================
+
+    private void createDeliveryEarning(Long partnerId, Long orderId) {
+
+        jdbcTemplate.update("""
+            INSERT INTO partner_earnings (
+                partner_user_id,
+                order_id,
+                earning_rate,
+                earning_amount,
+                earned_at
+            )
+            SELECT
+                ?,
+                ?,
+                COALESCE(
+                    (
+                        SELECT earning_rate
+                        FROM partner_earning_rates
+                        WHERE partner_user_id = ?
+                    ),
+                    40.00
+                ),
+                COALESCE(
+                    (
+                        SELECT earning_rate
+                        FROM partner_earning_rates
+                        WHERE partner_user_id = ?
+                    ),
+                    40.00
+                ),
+                CURRENT_TIMESTAMP
+            ON CONFLICT (order_id) DO NOTHING
+            """,
+            partnerId,
+            orderId,
+            partnerId,
+            partnerId
+        );
+    }
+
+    // ==========================================
+    // 11. GET PARTNER EARNINGS SUMMARY
+    // ==========================================
+
+    private Map<String, Object> getEarningsSummary(Long partnerId) {
+
+        return jdbcTemplate.queryForMap("""
+            SELECT
+                COALESCE(
+                    (
+                        SELECT earning_rate
+                        FROM partner_earning_rates
+                        WHERE partner_user_id = ?
+                    ),
+                    40.00
+                ) AS "currentRate",
+
+                COALESCE(
+                    (
+                        SELECT SUM(earning_amount)
+                        FROM partner_earnings
+                        WHERE partner_user_id = ?
+                    ),
+                    0.00
+                ) AS "totalEarned",
+
+                COALESCE(
+                    (
+                        SELECT SUM(amount)
+                        FROM partner_payments
+                        WHERE partner_user_id = ?
+                    ),
+                    0.00
+                ) AS "totalPaid",
+
+                COALESCE(
+                    (
+                        SELECT SUM(earning_amount)
+                        FROM partner_earnings
+                        WHERE partner_user_id = ?
+                    ),
+                    0.00
+                )
+                -
+                COALESCE(
+                    (
+                        SELECT SUM(amount)
+                        FROM partner_payments
+                        WHERE partner_user_id = ?
+                    ),
+                    0.00
+                ) AS "pendingBalance"
+            """,
+            partnerId,
+            partnerId,
+            partnerId,
+            partnerId,
+            partnerId
+        );
+    }
+
+    // ==========================================
+    // 12. GET PARTNER EARNINGS AND PAYMENT HISTORY
+    // ==========================================
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> getEarnings(String email) {
+
+        Long partnerId = getPartnerId(email);
+
+        Map<String, Object> response = new LinkedHashMap<>();
+
+        response.put("summary", getEarningsSummary(partnerId));
+
+        response.put(
+            "earningsHistory",
+            jdbcTemplate.queryForList("""
+                SELECT
+                    pe.id AS "earningId",
+                    pe.order_id AS "orderId",
+                    o.order_number AS "orderNumber",
+                    pe.earning_rate AS "earningRate",
+                    pe.earning_amount AS "earningAmount",
+                    pe.earned_at AS "earnedAt"
+                FROM partner_earnings pe
+                JOIN orders o ON o.id = pe.order_id
+                WHERE pe.partner_user_id = ?
+                ORDER BY pe.earned_at DESC
+                """,
+                partnerId
+            )
+        );
+
+        response.put(
+            "paymentHistory",
+            jdbcTemplate.queryForList("""
+                SELECT
+                    id AS "paymentId",
+                    amount,
+                    payment_method AS "paymentMethod",
+                    reference_number AS "referenceNumber",
+                    notes,
+                    paid_at AS "paidAt"
+                FROM partner_payments
+                WHERE partner_user_id = ?
+                ORDER BY paid_at DESC
+                """,
+                partnerId
+            )
+        );
+
+        return response;
     }
 }

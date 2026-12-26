@@ -115,4 +115,19 @@ public class PartnerController {
             )
         );
     }
+
+    // ==========================================
+    // 7. PARTNER EARNINGS
+    // ==========================================
+
+    @GetMapping("/earnings")
+    public ResponseEntity<Map<String, Object>> getEarnings(
+            Authentication authentication) {
+
+        return ResponseEntity.ok(
+            partnerService.getEarnings(
+                authentication.getName()
+            )
+        );
+    }
 }
